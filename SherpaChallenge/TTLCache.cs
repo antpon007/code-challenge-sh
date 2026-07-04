@@ -7,6 +7,11 @@ namespace SherpaChallenge;
 /// </summary>
 public class TTLCache<TKey, TValue> where TKey : notnull
 {
+    private readonly Dictionary<TKey, (TValue Value, DateTimeOffset ExpiresAt)> _keysStore = new();
+    private readonly TimeSpan _defaultTtl;
+    private readonly TimeProvider _timeProvider;
+    private readonly object _lock = new();
+
     /// <summary>
     /// Creates a new TTL cache with the specified default time-to-live.
     /// </summary>
@@ -14,6 +19,8 @@ public class TTLCache<TKey, TValue> where TKey : notnull
     /// <param name="timeProvider">Optional time provider for testability. Defaults to <see cref="TimeProvider.System"/>.</param>
     public TTLCache(TimeSpan defaultTtl, TimeProvider? timeProvider = null)
     {
+        _defaultTtl = defaultTtl;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -25,7 +32,11 @@ public class TTLCache<TKey, TValue> where TKey : notnull
     /// <param name="ttl">Optional per-entry TTL. If null, the default TTL is used.</param>
     public void Set(TKey key, TValue value, TimeSpan? ttl = null)
     {
-        throw new NotImplementedException();
+        var expiresTime = _timeProvider.GetUtcNow() + (ttl ?? _defaultTtl);
+        lock (_lock)
+        {
+            _keysStore[key] = (value, expiresTime);
+        }
     }
 
     /// <summary>
@@ -37,7 +48,20 @@ public class TTLCache<TKey, TValue> where TKey : notnull
     /// <returns>True if the key exists and has not expired; otherwise false.</returns>
     public bool TryGet(TKey key, out TValue value)
     {
-        throw new NotImplementedException();
+        lock (_lock)
+        {
+            if (_keysStore.TryGetValue(key, out var _key))
+            {
+                if (_timeProvider.GetUtcNow() < _key.ExpiresAt)
+                {
+                    value = _key.Value;
+                    return true;
+                }
+            }
+        }
+
+        value = default(TValue);
+        return false;
     }
 
     /// <summary>
@@ -47,7 +71,10 @@ public class TTLCache<TKey, TValue> where TKey : notnull
     /// <returns>True if the key was present and removed; otherwise false.</returns>
     public bool Remove(TKey key)
     {
-        throw new NotImplementedException();
+        lock (_lock)
+        {
+            return _keysStore.Remove(key);
+        }
     }
 
     /// <summary>
@@ -55,11 +82,38 @@ public class TTLCache<TKey, TValue> where TKey : notnull
     /// </summary>
     public void CleanUp()
     {
-        throw new NotImplementedException();
+        var now = _timeProvider.GetUtcNow();
+        lock (_lock)
+        {
+            var expireds = new List<TKey>();
+            foreach (var item in _keysStore)
+            {
+                if (item.Value.ExpiresAt <= now)
+                    expireds.Add(item.Key);
+            }
+            foreach (var key in expireds)
+                _keysStore.Remove(key);
+        }
     }
 
     /// <summary>
     /// Gets the number of entries that are not expired at the moment of the call.
     /// </summary>
-    public int Count => throw new NotImplementedException();
+    public int Count
+    {
+        get
+        {
+            var now = _timeProvider.GetUtcNow();
+            lock (_lock)
+            {
+                int count = 0;
+                foreach (var item in _keysStore)
+                {
+                    if (item.Value.ExpiresAt > now)
+                        count++;
+                }
+                return count;
+            }
+        }
+    }
 }

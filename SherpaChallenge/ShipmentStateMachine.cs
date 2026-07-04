@@ -18,17 +18,32 @@ public enum ShipmentState
 
 public class ShipmentStateMachine
 {
+    private static readonly Dictionary<ShipmentState, ShipmentState[]> _transitions = new()
+    {
+        { ShipmentState.Pending,     new[] { ShipmentState.Matched, ShipmentState.Cancelled } },
+        { ShipmentState.Matched,     new[] { ShipmentState.PaymentHeld, ShipmentState.Cancelled } },
+        { ShipmentState.PaymentHeld, new[] { ShipmentState.InTransit } },
+        { ShipmentState.InTransit,   new[] { ShipmentState.Delivered, ShipmentState.Disputed } },
+        { ShipmentState.Delivered,   Array.Empty<ShipmentState>() },
+        { ShipmentState.Disputed,    Array.Empty<ShipmentState>() },
+        { ShipmentState.Cancelled,   Array.Empty<ShipmentState>() },
+    };
+
+    private readonly object _lock = new();
+
+    /// <summary>
+    /// Gets the current state of the shipment.
+    /// </summary>
+    public ShipmentState Current { get; private set; }
+
     /// <summary>
     /// Creates a new shipment state machine with an initial state of <see cref="ShipmentState.Pending"/>.
     /// </summary>
     public ShipmentStateMachine()
     {
+        Current = ShipmentState.Pending;
     }
 
-    /// <summary>
-    /// Gets the current state of the shipment.
-    /// </summary>
-    public ShipmentState Current;
 
     /// <summary>
     /// Attempts to transition the shipment to the specified state.
@@ -39,6 +54,13 @@ public class ShipmentStateMachine
     /// <returns>True if the transition succeeded; false if it was invalid or lost a race.</returns>
     public bool TryTransition(ShipmentState to)
     {
-        throw new NotImplementedException();
+        lock (_lock)
+        {
+            if (!Array.Exists(_transitions[Current], s => s == to))
+                return false;
+
+            Current = to;
+            return true;
+        }
     }
 }
